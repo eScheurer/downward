@@ -56,7 +56,7 @@ ATTRIBUTES = [
     "score_generated",
     "score_reopened",
     "score_total_time",
-    "expantions_until_last_jump",
+    "expansions_until_last_jump",
     project.EVALUATIONS_PER_TIME,
 ]
 
