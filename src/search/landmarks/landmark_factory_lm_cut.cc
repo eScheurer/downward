@@ -42,13 +42,19 @@ namespace landmarks {
         log << "Hello!"
             << endl;
         generate_lm_cut_landmarks(task_proxy); //for h_max
-        log << "IM HERE!"
-                << endl;
-        for (int i = 0; i < 3; i++) {
-            generate_lm_cut_landmarks(task_proxy, PCFStrategy::RANDOM); //with random
-            log << "RANDOM landmarks generated!"
-                << endl;
-        }
+        generate_lm_cut_landmarks(task_proxy, PCFStrategy::HADD); //for h_max
+        log << "HADD landmarks generated!"
+                 << endl;
+        generate_lm_cut_landmarks(task_proxy, PCFStrategy::RANDOM); //for h_add
+        log << "RANDOM landmarks generated!"
+                 << endl;
+        // log << "IM HERE!"
+        //         << endl;
+        // for (int i = 0; i < 3; i++) {
+        //     generate_lm_cut_landmarks(task_proxy, PCFStrategy::RANDOM); //with random
+        //     log << "RANDOM landmarks generated!"
+        //         << endl;
+        // }
         achievers_calculated = true;
         landmark_graph->set_landmark_ids();
     }
