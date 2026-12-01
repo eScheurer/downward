@@ -31,7 +31,7 @@ BUILD_OPTIONS = []
 DRIVER_OPTIONS = ["--overall-time-limit", "5m"]
 
 REV_NICKS = [
-    ("developement", ""),
+    ("pcf_extention", ""),
 ]
 ATTRIBUTES = [
     "error",
@@ -56,6 +56,7 @@ ATTRIBUTES = [
     "score_generated",
     "score_reopened",
     "score_total_time",
+    "expantions_until_last_jump",
     project.EVALUATIONS_PER_TIME,
 ]
 
@@ -107,7 +108,7 @@ if not project.REMOTE:
 
 
 if not project.REMOTE:
-    project.add_scp_step(exp, SCP_LOGIN, REMOTE_REPOS_DIR)
+   project.add_scp_step(exp, SCP_LOGIN, REMOTE_REPOS_DIR)
 
 attributes = ["expansions"]
 pairs = [
