@@ -19,10 +19,13 @@ namespace landmarks {
 
         State state = task_proxy.get_initial_state();
         vector<vector<int>> landmarkSet;
-        // entweder um parameter erweitern oder abhängig von prcondition choice if case machen
         lm_cut.compute_landmarks(
             state, nullptr,
-            [&landmarkSet](const vector<int> &lm, int){landmarkSet.push_back(lm);});
+            [&landmarkSet](const vector<int> &lm, int) {
+                if (find(lm.begin(), lm.end(), -1) != lm.end()) // the syntax of this line was made with the help of AI
+                     return;
+                landmarkSet.push_back(lm);
+            });
         //The landmark_callback Lambda was constructed with the help of AI. TODO: propper declaration
 
         for (const vector<int> &L : landmarkSet) { //for each
@@ -39,12 +42,9 @@ namespace landmarks {
             log << "Generating landmarks in the initial state with LM-Cut."
                 << endl;
         }
-        log << "Hello!"
-            << endl;
+
         generate_lm_cut_landmarks(task_proxy); //for h_max
-        log << "IM HERE!"
-                << endl;
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 3; i++) { // would need actual randomness, currently just ranodm seed!
             generate_lm_cut_landmarks(task_proxy, PCFStrategy::RANDOM); //with random
             log << "RANDOM landmarks generated!"
                 << endl;
