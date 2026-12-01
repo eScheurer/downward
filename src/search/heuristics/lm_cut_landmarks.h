@@ -2,6 +2,7 @@
 #define HEURISTICS_LM_CUT_LANDMARKS_H
 
 #include "../task_proxy.h"
+#include "lm_cut_pcf.h"
 
 #include "../algorithms/priority_queues.h"
 
@@ -11,13 +12,19 @@
 #include <tuple>
 #include <vector>
 
+#include "../utils/rng.h"
+#include "../utils/rng_options.h"
+
+namespace lm_cut_heuristic {
+    class LandmarkCutLandmarks;
+}
+
 namespace plugins {
 class Feature;
 class Options;
 }
 
 namespace lm_cut_heuristic {
-// TODO: Fix duplication with the other relaxation heuristics.
 struct RelaxedProposition;
 
 enum PropositionStatus {
@@ -35,8 +42,8 @@ struct RelaxedOperator {
 
     int cost;
     int unsatisfied_preconditions;
-    int h_max_supporter_cost; // h_max_cost of h_max_supporter
-    RelaxedProposition *h_max_supporter;
+    int heuristic_supporter_cost; // e.g., h_max_cost of h_max_supporter
+    RelaxedProposition *heuristic_supporter;
     RelaxedOperator(
         std::vector<RelaxedProposition *> &&pre,
         std::vector<RelaxedProposition *> &&eff, int op_id, int base)
@@ -46,11 +53,10 @@ struct RelaxedOperator {
           base_cost(base),
           cost(-1),
           unsatisfied_preconditions(-1),
-          h_max_supporter_cost(-1),
-          h_max_supporter(nullptr) {
+          heuristic_supporter_cost(-1),
+          heuristic_supporter(nullptr) {
     }
 
-    inline void update_h_max_supporter();
 };
 
 struct RelaxedProposition {
@@ -58,47 +64,132 @@ struct RelaxedProposition {
     std::vector<RelaxedOperator *> effect_of;
 
     PropositionStatus status;
-    int h_max_cost;
+    int heuristic_cost;
 };
 
-class LandmarkCutLandmarks {
-    bool use_goal_zone_detection;
-    bool use_border_detection;
-    bool dont_tie_break;
 
+class LandmarkCutCore {
+    void build_relaxed_operator(const OperatorProxy &op);
+    void add_relaxed_operator(std::vector<RelaxedProposition *> &&precondition,
+                              std::vector<RelaxedProposition *> &&effects,
+                              int op_id, int base_cost);
+public:
     std::vector<RelaxedOperator> relaxed_operators;
     std::vector<std::vector<RelaxedProposition>> propositions;
     RelaxedProposition artificial_precondition;
     RelaxedProposition artificial_goal;
     int num_propositions;
-    priority_queues::AdaptiveQueue<RelaxedProposition *> priority_queue;
-
-    void build_relaxed_operator(const OperatorProxy &op);
-    void add_relaxed_operator(
-        std::vector<RelaxedProposition *> &&precondition,
-        std::vector<RelaxedProposition *> &&effects, int op_id, int base_cost);
     RelaxedProposition *get_proposition(const FactProxy &fact);
+
+    LandmarkCutCore(const TaskProxy &task_proxy);
+    LandmarkCutCore() = default;
+};
+
+class LandmarkCutHeuristicExploration {
+protected:
+    priority_queues::AdaptiveQueue<RelaxedProposition *> priority_queue;
+    LandmarkCutCore &core;
+    virtual void update_supporters(RelaxedOperator &op) const = 0;
+
+public:
     void setup_exploration_queue();
     void setup_exploration_queue_state(const State &state);
-    void first_exploration(const State &state);
-    void first_exploration_incremental(std::vector<RelaxedOperator *> &cut);
-    void second_exploration(
-        const State &state,
-        std::vector<RelaxedProposition *> &second_exploration_queue,
-        std::vector<RelaxedOperator *> &cut);
+    void heuristic_exploration(const State &state);
+    void heuristic_exploration_incremental(std::vector<RelaxedOperator *> &cut);
+    void enqueue_if_necessary(RelaxedProposition *prop, int cost);
+    virtual void trigger_operators(RelaxedOperator *relaxed_op, RelaxedProposition *prop) = 0;
+    virtual void trigger_operators_incremental(RelaxedOperator *relaxed_op, RelaxedProposition *prop) = 0;
+    virtual void validate() const = 0;
 
-    void enqueue_if_necessary(RelaxedProposition *prop, int cost) {
-        assert(cost >= 0);
-        if (prop->status == UNREACHED || prop->h_max_cost > cost) {
-            prop->status = REACHED;
-            prop->h_max_cost = cost;
-            priority_queue.push(cost, prop);
-        }
+    virtual ~LandmarkCutHeuristicExploration() = default;
+    LandmarkCutHeuristicExploration(LandmarkCutCore &core_ref)
+        : core(core_ref) {}
+};
+
+class LandmarkCutHMaxExploration : public LandmarkCutHeuristicExploration {
+protected:
+    void update_supporters(RelaxedOperator &op) const override;
+public:
+    void trigger_operators(RelaxedOperator *relaxed_op, RelaxedProposition *prop) override;
+    void trigger_operators_incremental(RelaxedOperator *relaxed_op, RelaxedProposition *prop) override;
+
+    void validate() const override;
+    LandmarkCutHMaxExploration(LandmarkCutCore &core_ref)
+        : LandmarkCutHeuristicExploration(core_ref) {}
+};
+
+class LandmarkCutHAddExploration : public LandmarkCutHeuristicExploration {
+protected:
+    void update_supporters(RelaxedOperator &op) const override;
+public:
+    void trigger_operators(RelaxedOperator * relaxed_op, [[maybe_unused]] RelaxedProposition *prop) override;
+    void trigger_operators_incremental(RelaxedOperator * relaxed_op, [[maybe_unused]] RelaxedProposition *prop) override;
+    void validate() const override;
+
+    LandmarkCutHAddExploration(LandmarkCutCore &core_ref)
+        : LandmarkCutHeuristicExploration(core_ref) {}
+};
+
+class LandmarkCutRandomExploration : public LandmarkCutHeuristicExploration {
+protected:
+    mutable utils::RandomNumberGenerator rng;
+public:
+    void trigger_operators(RelaxedOperator *relaxed_op, RelaxedProposition *prop) override;
+    void trigger_operators_incremental(RelaxedOperator * relaxed_op, [[maybe_unused]] RelaxedProposition *prop) override;
+    void validate() const override;
+
+    LandmarkCutRandomExploration(LandmarkCutCore &core_ref, int random_seed)
+        : LandmarkCutHeuristicExploration(core_ref), rng(random_seed) {}
+};
+
+class LandmarkCutTotallyRandomExploration : public LandmarkCutRandomExploration {
+protected:
+    void update_supporters(RelaxedOperator &op) const override;
+public:
+    LandmarkCutTotallyRandomExploration(LandmarkCutCore &core_ref, int random_seed)
+        : LandmarkCutRandomExploration(core_ref, random_seed) {
     }
+};
 
-    void break_supporter_ties(RelaxedOperator *op);
+class LandmarkCutAlmostRandomExploration : public LandmarkCutRandomExploration {
+protected:
+    void update_supporters(RelaxedOperator &op) const override;
+public:
+    LandmarkCutAlmostRandomExploration(LandmarkCutCore &core_ref, int random_seed)
+        : LandmarkCutRandomExploration(core_ref, random_seed) {
+    }
+};
+
+class LandmarkCutBackwardExploration {
+public:
+    LandmarkCutCore &core;
+    LandmarkCutLandmarks &landmarks;
+    void cut_computation(const State &state,
+                         std::vector<RelaxedProposition *> &cut_computation_queue,
+                         std::vector<RelaxedOperator *> &cut);
     void mark_goal_plateau(RelaxedProposition *subgoal);
-    void validate_h_max() const;
+
+    LandmarkCutBackwardExploration(LandmarkCutCore &core_ref, LandmarkCutLandmarks &lm_ref)
+        : core(core_ref), landmarks(lm_ref) {}
+};
+
+
+class LandmarkCutLandmarks {
+    bool use_goal_zone_detection;
+    bool use_border_detection;
+    bool dont_tie_break;
+    LandmarkCutCore core;
+    std::unique_ptr<LandmarkCutHeuristicExploration> heuristic;
+    LandmarkCutBackwardExploration backward;
+    PreconditionChoiceFunction precondition_choice_function;
+    // std::vector<RelaxedOperator> relaxed_operators;
+    // std::vector<std::vector<RelaxedProposition>> propositions;
+    // RelaxedProposition artificial_precondition;
+    // RelaxedProposition artificial_goal;
+    // int num_propositions;
+    // priority_queues::AdaptiveQueue<RelaxedProposition *> priority_queue;
+
+
 public:
     using Landmark = std::vector<int>;
     using CostCallback = std::function<void(int)>;
@@ -106,7 +197,7 @@ public:
 
     LandmarkCutLandmarks(
         const TaskProxy &task_proxy, bool use_goal_zone_detection,
-        bool use_border_detection);
+        bool use_border_detection, const PCFStrategy &pdc_strategy = PCFStrategy::HMAX, unsigned int seed = 12);
 
     /*
       Compute LM-cut landmarks for the given state.
@@ -124,16 +215,8 @@ public:
     bool compute_landmarks(
         const State &state, const CostCallback &cost_callback,
         const LandmarkCallback &landmark_callback);
+    void break_supporter_ties(RelaxedOperator *op);
 };
-
-inline void RelaxedOperator::update_h_max_supporter() {
-    assert(!unsatisfied_preconditions);
-    for (size_t i = 0; i < preconditions.size(); ++i)
-        if (preconditions[i]->h_max_cost > h_max_supporter->h_max_cost)
-            h_max_supporter = preconditions[i];
-    h_max_supporter_cost = h_max_supporter->h_max_cost;
-}
-
 extern void add_landmark_cut_landmarks_options_to_feature(
     plugins::Feature &feature);
 extern std::tuple<bool, bool> get_landmark_cut_landmarks_arguments_from_options(

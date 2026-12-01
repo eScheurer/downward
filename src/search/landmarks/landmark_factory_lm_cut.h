@@ -8,10 +8,16 @@
 #include "landmark_factory.h"
 #include <unordered_set>
 
+#include "../heuristics/lm_cut_heuristic.h"
+#include "../heuristics/lm_cut_pcf.h"
+
+using namespace lm_cut_heuristic;
 namespace landmarks {
+
+
 class LandmarkFactoryLMCut : public LandmarkFactory {
-    void generate_lm_cut_landmarks(const TaskProxy &task_proxy) const;
-    virtual void generate_landmarks(
+    void generate_lm_cut_landmarks(const TaskProxy &task_proxy, PCFStrategy strategy = PCFStrategy::HMAX) const;
+    void generate_landmarks(
         const std::shared_ptr<AbstractTask> &task) override;
 
     std::unordered_set<int> first_achievers;

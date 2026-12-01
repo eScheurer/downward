@@ -14,15 +14,16 @@ namespace landmarks {
         utils::Verbosity verbosity)
         : LandmarkFactory(task, verbosity) {}
 
-    void LandmarkFactoryLMCut::generate_lm_cut_landmarks(const TaskProxy &task_proxy) const {
-        lm_cut_heuristic::LandmarkCutLandmarks lm_cut(task_proxy, true, true);
+    void LandmarkFactoryLMCut::generate_lm_cut_landmarks(const TaskProxy &task_proxy, PCFStrategy strategy) const {
+        LandmarkCutLandmarks lm_cut(task_proxy, true, true, strategy);
 
         State state = task_proxy.get_initial_state();
         vector<vector<int>> landmarkSet;
-
+        // entweder um parameter erweitern oder abhängig von prcondition choice if case machen
         lm_cut.compute_landmarks(
             state, nullptr,
-            [&landmarkSet](const vector<int> &lm, int){landmarkSet.push_back(lm);}); //The landmark_callback Lambda was constructed with the help of AI. TODO: propper declaration
+            [&landmarkSet](const vector<int> &lm, int){landmarkSet.push_back(lm);});
+        //The landmark_callback Lambda was constructed with the help of AI. TODO: propper declaration
 
         for (const vector<int> &L : landmarkSet) { //for each
             Landmark l({}, DISJUNCTIVE_ACTION);
@@ -38,7 +39,16 @@ namespace landmarks {
             log << "Generating landmarks in the initial state with LM-Cut."
                 << endl;
         }
-        generate_lm_cut_landmarks(task_proxy);
+        log << "Hello!"
+            << endl;
+        generate_lm_cut_landmarks(task_proxy); //for h_max
+        log << "IM HERE!"
+                << endl;
+        for (int i = 0; i < 3; i++) {
+            generate_lm_cut_landmarks(task_proxy, PCFStrategy::RANDOM); //with random
+            log << "RANDOM landmarks generated!"
+                << endl;
+        }
         achievers_calculated = true;
         landmark_graph->set_landmark_ids();
     }

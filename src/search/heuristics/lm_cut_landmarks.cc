@@ -12,12 +12,8 @@ using namespace std;
 
 namespace lm_cut_heuristic {
 // construction and destruction
-LandmarkCutLandmarks::LandmarkCutLandmarks(
-    const TaskProxy &task_proxy, bool use_goal_zone_detection,
-    bool use_border_detection)
-    : use_goal_zone_detection(use_goal_zone_detection),
-      use_border_detection(use_border_detection),
-      dont_tie_break(!use_border_detection && !use_goal_zone_detection) {
+LandmarkCutCore::LandmarkCutCore(
+    const TaskProxy &task_proxy) {
     task_properties::verify_no_axioms(task_proxy);
     task_properties::verify_no_conditional_effects(task_proxy);
 
@@ -35,11 +31,6 @@ LandmarkCutLandmarks::LandmarkCutLandmarks(
     for (OperatorProxy op : task_proxy.get_operators())
         build_relaxed_operator(op);
 
-    // Simplify relaxed operators.
-    // simplify();
-    /* TODO: Put this back in and test if it makes sense,
-       but only after trying out whether and how much the change to
-       unary operators hurts. */
 
     // Build artificial goal proposition and operator.
     vector<RelaxedProposition *> goal_op_pre, goal_op_eff;
@@ -60,7 +51,7 @@ LandmarkCutLandmarks::LandmarkCutLandmarks(
     }
 }
 
-void LandmarkCutLandmarks::build_relaxed_operator(const OperatorProxy &op) {
+void LandmarkCutCore::build_relaxed_operator(const OperatorProxy &op) {
     vector<RelaxedProposition *> precondition;
     vector<RelaxedProposition *> effects;
     for (FactProxy pre : op.get_preconditions()) {
@@ -73,7 +64,7 @@ void LandmarkCutLandmarks::build_relaxed_operator(const OperatorProxy &op) {
         move(precondition), move(effects), op.get_id(), op.get_cost());
 }
 
-void LandmarkCutLandmarks::add_relaxed_operator(
+void LandmarkCutCore::add_relaxed_operator(
     vector<RelaxedProposition *> &&precondition,
     vector<RelaxedProposition *> &&effects, int op_id, int base_cost) {
     RelaxedOperator relaxed_op(
@@ -83,7 +74,7 @@ void LandmarkCutLandmarks::add_relaxed_operator(
     relaxed_operators.push_back(relaxed_op);
 }
 
-RelaxedProposition *LandmarkCutLandmarks::get_proposition(
+RelaxedProposition *LandmarkCutCore::get_proposition(
     const FactProxy &fact) {
     int var_id = fact.get_variable().get_id();
     int val = fact.get_value();
@@ -91,33 +82,46 @@ RelaxedProposition *LandmarkCutLandmarks::get_proposition(
 }
 
 // heuristic computation
-void LandmarkCutLandmarks::setup_exploration_queue() {
+void LandmarkCutHeuristicExploration::setup_exploration_queue() {
     priority_queue.clear();
 
-    for (auto &var_props : propositions) {
+    for (auto &var_props : core.propositions) {
         for (RelaxedProposition &prop : var_props) {
             prop.status = UNREACHED;
         }
     }
 
-    artificial_goal.status = UNREACHED;
-    artificial_precondition.status = UNREACHED;
+    core.artificial_goal.status = UNREACHED;
+    core.artificial_precondition.status = UNREACHED;
 
-    for (RelaxedOperator &op : relaxed_operators) {
+    for (RelaxedOperator &op : core.relaxed_operators) {
         op.unsatisfied_preconditions = op.preconditions.size();
-        op.h_max_supporter = nullptr;
-        op.h_max_supporter_cost = numeric_limits<int>::max();
+        op.heuristic_supporter = nullptr;
+        op.heuristic_supporter_cost = numeric_limits<int>::max();
     }
 }
 
-void LandmarkCutLandmarks::setup_exploration_queue_state(const State &state) {
+void LandmarkCutHeuristicExploration::setup_exploration_queue_state(const State &state) {
     for (FactProxy init_fact : state) {
-        enqueue_if_necessary(get_proposition(init_fact), 0);
+        enqueue_if_necessary(core.get_proposition(init_fact), 0);
     }
-    enqueue_if_necessary(&artificial_precondition, 0);
+    enqueue_if_necessary(&core.artificial_precondition, 0);
 }
 
-void LandmarkCutLandmarks::first_exploration(const State &state) {
+
+/**
+ * @brief Enqueue a relaxed proposition if necessary.
+ */
+void LandmarkCutHeuristicExploration::enqueue_if_necessary(RelaxedProposition *prop, int cost) {
+    assert(cost >= 0);
+    if (prop->status == UNREACHED || prop->heuristic_cost > cost) {
+        prop->status = REACHED;
+        prop->heuristic_cost = cost;
+        priority_queue.push(cost, prop);
+    }
+}
+
+void LandmarkCutHeuristicExploration::heuristic_exploration(const State &state) { // first_exploration
     assert(priority_queue.empty());
     setup_exploration_queue();
     setup_exploration_queue_state(state);
@@ -125,28 +129,19 @@ void LandmarkCutLandmarks::first_exploration(const State &state) {
         pair<int, RelaxedProposition *> top_pair = priority_queue.pop();
         int popped_cost = top_pair.first;
         RelaxedProposition *prop = top_pair.second;
-        int prop_cost = prop->h_max_cost;
+        int prop_cost = prop->heuristic_cost;
         assert(prop_cost <= popped_cost);
         if (prop_cost < popped_cost)
             continue;
         const vector<RelaxedOperator *> &triggered_operators =
             prop->precondition_of;
         for (RelaxedOperator *relaxed_op : triggered_operators) {
-            --relaxed_op->unsatisfied_preconditions;
-            assert(relaxed_op->unsatisfied_preconditions >= 0);
-            if (relaxed_op->unsatisfied_preconditions == 0) {
-                relaxed_op->h_max_supporter = prop;
-                relaxed_op->h_max_supporter_cost = prop_cost;
-                int target_cost = prop_cost + relaxed_op->cost;
-                for (RelaxedProposition *effect : relaxed_op->effects) {
-                    enqueue_if_necessary(effect, target_cost);
-                }
-            }
+            trigger_operators(relaxed_op, prop);
         }
     }
 }
 
-void LandmarkCutLandmarks::first_exploration_incremental(
+void LandmarkCutHeuristicExploration::heuristic_exploration_incremental(
     vector<RelaxedOperator *> &cut) {
     assert(priority_queue.empty());
     /* We pretend that this queue has had as many pushes already as we
@@ -154,9 +149,9 @@ void LandmarkCutLandmarks::first_exploration_incremental(
        heap-based too aggressively. This should prevent ever switching
        to heap-based in problems where action costs are at most 1.
     */
-    priority_queue.add_virtual_pushes(num_propositions);
+    priority_queue.add_virtual_pushes(core.num_propositions);
     for (RelaxedOperator *relaxed_op : cut) {
-        int cost = relaxed_op->h_max_supporter_cost + relaxed_op->cost;
+        int cost = relaxed_op->heuristic_supporter_cost + relaxed_op->cost;
         for (RelaxedProposition *effect : relaxed_op->effects)
             enqueue_if_necessary(effect, cost);
     }
@@ -164,68 +159,386 @@ void LandmarkCutLandmarks::first_exploration_incremental(
         pair<int, RelaxedProposition *> top_pair = priority_queue.pop();
         int popped_cost = top_pair.first;
         RelaxedProposition *prop = top_pair.second;
-        int prop_cost = prop->h_max_cost;
+        int prop_cost = prop->heuristic_cost;
         assert(prop_cost <= popped_cost);
         if (prop_cost < popped_cost)
             continue;
         const vector<RelaxedOperator *> &triggered_operators =
             prop->precondition_of;
         for (RelaxedOperator *relaxed_op : triggered_operators) {
-            if (relaxed_op->h_max_supporter == prop) {
-                int old_supp_cost = relaxed_op->h_max_supporter_cost;
-                if (old_supp_cost > prop_cost) {
-                    relaxed_op->update_h_max_supporter();
-                    int new_supp_cost = relaxed_op->h_max_supporter_cost;
-                    if (new_supp_cost != old_supp_cost) {
-                        // This operator has become cheaper.
-                        assert(new_supp_cost < old_supp_cost);
-                        int target_cost = new_supp_cost + relaxed_op->cost;
-                        for (RelaxedProposition *effect : relaxed_op->effects)
-                            enqueue_if_necessary(effect, target_cost);
-                    }
-                }
+            trigger_operators_incremental(relaxed_op, prop);
+        }
+    }
+}
+
+
+    /**
+     * @brief Perform the first exploration phase.
+     *
+     * The first exploration phase is a forward exploration (from init to goal)
+     * that computes the h_max values for all propositions reachable from the
+     * initial state. It uses a Dijkstra-like algorithm to compute the minimal
+     * cost to reach each proposition.
+     */
+    void LandmarkCutHMaxExploration::trigger_operators(RelaxedOperator *relaxed_op, RelaxedProposition *prop) {
+    // we now have one unsatisfied precondition less
+    --relaxed_op->unsatisfied_preconditions;
+    // we cannot have less than 0 unsatisfied preconditions
+    assert(relaxed_op->unsatisfied_preconditions >= 0);
+
+    // If all preconditions are satisfied, we can use this proposition
+    // as the heuristic supporter.
+    if (relaxed_op->unsatisfied_preconditions == 0) {
+        // As the priority queue is ordered by cost, we can safely
+        // assign the h_max supporter and its cost.
+        relaxed_op->heuristic_supporter = prop;
+        relaxed_op->heuristic_supporter_cost = prop->heuristic_cost;
+        // Effect can be achieved for prop_cost + relaxed_op->cost.
+        int target_cost = prop->heuristic_cost + relaxed_op->cost;
+        for (RelaxedProposition *effect : relaxed_op->effects) {
+            enqueue_if_necessary(effect, target_cost);
+        }
+    }
+
+}
+
+/**
+ * @brief Performance optimization for the first exploration phase.
+ *
+ * Instead of reinitializing the priority queue and redoing the
+ * first exploration, we can incrementally update the h_max values
+ * based on the cut operators found in the previous round.
+ */
+void LandmarkCutHMaxExploration::trigger_operators_incremental(RelaxedOperator *relaxed_op, RelaxedProposition *prop) {
+    if (relaxed_op->heuristic_supporter == prop) {
+        int old_supp_cost = relaxed_op->heuristic_supporter_cost;
+        if (old_supp_cost > prop->heuristic_cost) {
+            update_supporters(*relaxed_op);
+            int new_supp_cost = relaxed_op->heuristic_supporter_cost;
+            if (new_supp_cost != old_supp_cost) {
+                // This operator has become cheaper.
+                assert(new_supp_cost < old_supp_cost);
+                int target_cost = new_supp_cost + relaxed_op->cost;
+                for (RelaxedProposition *effect : relaxed_op->effects)
+                    enqueue_if_necessary(effect, target_cost);
             }
         }
     }
 }
 
-void LandmarkCutLandmarks::second_exploration(
-    const State &state, vector<RelaxedProposition *> &second_exploration_queue,
-    vector<RelaxedOperator *> &cut) {
-    assert(second_exploration_queue.empty());
-    assert(cut.empty());
 
-    artificial_precondition.status = BEFORE_GOAL_ZONE;
-    second_exploration_queue.push_back(&artificial_precondition);
+/**
+ * @brief Update the h_max supporters for all operators.
+ *
+ * This function updates the heuristic supporters for all operators
+ * based on the current state of the propositions.
+ */
+void LandmarkCutHMaxExploration::update_supporters(RelaxedOperator &op) const {
+    assert(!op.unsatisfied_preconditions);
+    for (size_t i = 0; i < op.preconditions.size(); ++i)
+        if (op.preconditions[i]->heuristic_cost > op.heuristic_supporter->heuristic_cost)
+            op.heuristic_supporter = op.preconditions[i];
+    op.heuristic_supporter_cost = op.heuristic_supporter->heuristic_cost;
+}
+    /**
+ * @brief Validate the h_max values.
+ */
+void LandmarkCutHMaxExploration::validate() const {
+#ifndef NDEBUG
+    // Using conditional compilation to avoid complaints about unused
+    // variables when using NDEBUG. This whole code does nothing useful
+    // when assertions are switched off anyway.
+    for (const RelaxedOperator &op : core.relaxed_operators) {
+        if (op.unsatisfied_preconditions) {
+            bool reachable = true;
+            for (RelaxedProposition *pre : op.preconditions) {
+                if (pre->status == UNREACHED) {
+                    reachable = false;
+                    break;
+                }
+            }
+            assert(!reachable);
+            assert(!op.heuristic_supporter);
+        } else {
+            assert(op.heuristic_supporter);
+            int heuristic_cost = op.heuristic_supporter_cost;
+            assert(heuristic_cost == op.heuristic_supporter->heuristic_cost);
+            for (RelaxedProposition *pre : op.preconditions) {
+                assert(pre->status != UNREACHED);
+                assert(pre->heuristic_cost <= heuristic_cost);
+            }
+        }
+    }
+#endif
+}
 
-    for (FactProxy init_fact : state) {
-        RelaxedProposition *init_prop = get_proposition(init_fact);
-        init_prop->status = BEFORE_GOAL_ZONE;
-        second_exploration_queue.push_back(init_prop);
+
+/**
+ * @brief Perform the first exploration phase.
+ *
+ * The first exploration phase is a forward exploration (from init to goal)
+ * that computes the h_max values for all propositions reachable from the
+ * initial state. It uses a Dijkstra-like algorithm to compute the minimal
+ * cost to reach each proposition.
+ */
+void LandmarkCutHAddExploration::trigger_operators(RelaxedOperator *relaxed_op, [[maybe_unused]] RelaxedProposition *prop) {
+    // we now have one unsatisfied precondition less
+    --relaxed_op->unsatisfied_preconditions;
+    // we cannot have less than 0 unsatisfied preconditions
+    assert(relaxed_op->unsatisfied_preconditions >= 0);
+
+    if (relaxed_op->unsatisfied_preconditions == 0) {
+        update_supporters(*relaxed_op);
+
+        // Sum the costs of the preconditions and add the cost of the operator.
+        int target_cost = relaxed_op->heuristic_supporter_cost + relaxed_op->cost;
+
+        // We now satisfy the operator, so we can enqueue its effects.
+        for (RelaxedProposition *effect : relaxed_op->effects) {
+            enqueue_if_necessary(effect, target_cost);
+        }
+    }
+}
+
+    /**
+ * @brief Performance optimization for the first exploration phase.
+ *
+ * Instead of reinitializing the priority queue and redoing the
+ * first exploration, we can incrementally update the h_add values
+ * based on the cut operators found in the previous round.
+ */
+void LandmarkCutHAddExploration::trigger_operators_incremental(RelaxedOperator *relaxed_op, [[maybe_unused]] RelaxedProposition *prop) {
+    // Stop if the operator is not yet satisfied.
+    // We need to do this now instead of (prop == relaxed_op->heuristic_supporter) in h_max,
+    // as in h_add we do not have a single supporter who guaranteed satifaction.
+    if (relaxed_op->unsatisfied_preconditions > 0)
+        return;
+
+    int old_supp_cost = relaxed_op->heuristic_supporter_cost;
+    update_supporters(*relaxed_op);
+
+    // In contrast to h_max, we cannot first check if the supporter cost
+    // has changed, as there is no single supporter. So instead we check
+    // if the total cost for the h_add value has changed, for all operators,
+    // triggered by the cut set.
+    if (relaxed_op->heuristic_supporter_cost != old_supp_cost) {
+        assert(relaxed_op->heuristic_supporter_cost < old_supp_cost);
+        int target_cost = relaxed_op->heuristic_supporter_cost + relaxed_op->cost;
+        for (RelaxedProposition *effect : relaxed_op->effects)
+            enqueue_if_necessary(effect, target_cost);
+    }
+}
+
+    /**
+ * @brief Update the h_add supporters for all operators.
+ *
+ * This function updates the heuristic supporters for all operators
+ * based on the current state of the propositions.
+ */
+void LandmarkCutHAddExploration::update_supporters(RelaxedOperator &op) const {
+    assert(!op.unsatisfied_preconditions);
+    int supporter_cost = 0;
+    int max_cost = -1;
+    for (size_t i = 0; i < op.preconditions.size(); ++i) {
+        // We dont actually "need" a single supporter in h-add, but
+        // when we create the justification graph, we still need to
+        // know the supporter with the highest h_add cost.
+        if (op.preconditions[i]->heuristic_cost > max_cost) {
+            max_cost = op.preconditions[i]->heuristic_cost;
+            op.heuristic_supporter = op.preconditions[i];
+        }
+        supporter_cost += op.preconditions[i]->heuristic_cost;
+    }
+    op.heuristic_supporter_cost = supporter_cost;
+}
+
+/**
+ * @brief Validate the h_add values.
+ */
+void LandmarkCutHAddExploration::validate() const {
+#ifndef NDEBUG
+    // Using conditional compilation to avoid complaints about unused
+    // variables when using NDEBUG. This whole code does nothing useful
+    // when assertions are switched off anyway.
+    for (const RelaxedOperator &op : core.relaxed_operators) {
+        if (op.unsatisfied_preconditions) {
+            bool reachable = true;
+            for (RelaxedProposition *pre : op.preconditions) {
+                if (pre->status == UNREACHED) {
+                    reachable = false;
+                    break;
+                }
+            }
+            assert(!reachable);
+            assert(!op.heuristic_supporter);
+        } else {
+            assert(op.heuristic_supporter);
+            int heuristic_cost = op.heuristic_supporter_cost;
+            assert(heuristic_cost >= op.heuristic_supporter->heuristic_cost);
+            for (RelaxedProposition *pre : op.preconditions) {
+                assert(pre->status != UNREACHED);
+                assert(pre->heuristic_cost <= heuristic_cost);
+            }
+        }
+    }
+#endif
+}
+    /**
+ * @brief Perform the first exploration phase.
+ */
+void LandmarkCutRandomExploration::trigger_operators(RelaxedOperator *relaxed_op, RelaxedProposition *prop) {
+    // we now have one unsatisfied precondition less
+    --relaxed_op->unsatisfied_preconditions;
+    // we cannot have less than 0 unsatisfied preconditions
+    assert(relaxed_op->unsatisfied_preconditions >= 0);
+
+    // If all preconditions are satisfied, we can use this proposition
+    // as the heuristic supporter.
+    if (relaxed_op->unsatisfied_preconditions == 0) {
+        // As the priority queue is ordered by cost, we can safely
+        // assign the h_max supporter and its cost.
+        update_supporters(*relaxed_op);
+        // Effect can be achieved for prop_cost + relaxed_op->cost.
+        int target_cost = prop->heuristic_cost + relaxed_op->cost;
+        for (RelaxedProposition *effect : relaxed_op->effects) {
+            enqueue_if_necessary(effect, target_cost);
+        }
+    }
+}
+
+ /**
+ * @brief Performance optimization for the first exploration phase.
+ */
+void LandmarkCutRandomExploration::trigger_operators_incremental(RelaxedOperator *relaxed_op, [[maybe_unused]] RelaxedProposition *prop) {
+    int old_supp_cost = relaxed_op->heuristic_supporter_cost;
+    update_supporters(*relaxed_op);
+
+    if (relaxed_op->heuristic_supporter_cost != old_supp_cost) {
+        //assert(relaxed_op->heuristic_supporter_cost <= old_supp_cost);
+        int target_cost = relaxed_op->heuristic_supporter_cost + relaxed_op->cost;
+        for (RelaxedProposition *effect : relaxed_op->effects)
+            enqueue_if_necessary(effect, target_cost);
+    }
+}
+
+    /**
+ * @brief Update the random supporters for all operators.
+ *
+ * This function updates the heuristic supporters for all operators
+ * based a random choice of the preconditions avoiding preconditions
+ * that are already in the GOAL_ZONE.
+ */
+void LandmarkCutAlmostRandomExploration::update_supporters(RelaxedOperator &op) const {
+    // TODO: dont use preconditions that are allready in the GOAL_ZONE
+    assert(!op.unsatisfied_preconditions);
+
+    // Collect candidate preconditions
+    std::vector<RelaxedProposition *> candidates;
+    candidates.reserve(op.preconditions.size());
+    for (RelaxedProposition *pre : op.preconditions) {
+        if (pre->status != GOAL_ZONE && pre->status != UNREACHED) {
+            candidates.push_back(pre);
+        }
     }
 
-    while (!second_exploration_queue.empty()) {
-        RelaxedProposition *prop = second_exploration_queue.back();
-        second_exploration_queue.pop_back();
+    // Fallback if all in GOAL_ZONE / UNREACHED
+    const std::vector<RelaxedProposition *> &pool =
+        candidates.empty() ? op.preconditions : candidates;
+
+    op.heuristic_supporter = pool[rng.random(pool.size())];
+    op.heuristic_supporter_cost = op.heuristic_supporter->heuristic_cost;
+}
+
+/**
+ * @brief Update the random supporters for all operators.
+ *
+ * This function updates the heuristic supporters for all operators
+ * based a random choice of the preconditions.
+ */
+void LandmarkCutTotallyRandomExploration::update_supporters(RelaxedOperator &op) const {
+    assert(!op.unsatisfied_preconditions);
+    std::uniform_int_distribution<> distr(0, op.preconditions.size() - 1);
+
+    op.heuristic_supporter = op.preconditions[rng.random(op.preconditions.size())];
+    op.heuristic_supporter_cost = op.heuristic_supporter->heuristic_cost;
+}
+
+    /**
+ * @brief Pseudo-validate the random exploration (prevent compiler errors).
+ */
+void LandmarkCutRandomExploration::validate() const {
+#ifndef NDEBUG
+    assert(1);
+#endif
+}
+
+/*******************************************************
+ * BACKWARD EXPLORATION
+ *******************************************************/
+
+/**
+ * @brief Perform the backward exploration.
+ *
+ * The second exploration phase is a backward exploration (from init to goal)
+ * that identifies the cut operators that can reach the goal zone (i.e.,
+ * the operators that must be applied to reach the goal zone).
+
+ * Sidenote: Backwards here means that we know the goal zone and
+ * ask which operators can reach it. (Instead of asking what we can
+ * reach given the initial state(s).)
+ *
+ * [Initial State] ---> [Cut Operators] ---> [Goal Zone] ---> [Goals]
+ *     ^                      ^                  ^
+ *     |                      |                  |
+ * Start here         Find these        Already known
+ */
+void LandmarkCutBackwardExploration::cut_computation(
+    const State &state, vector<RelaxedProposition *> &cut_computation_queue,
+    vector<RelaxedOperator *> &cut) {
+    assert(cut_computation_queue.empty());
+    assert(cut.empty());
+
+    // The artificial preconditions is a dummy proposition, that
+    // connects all initial facts.
+    core.artificial_precondition.status = BEFORE_GOAL_ZONE;
+    cut_computation_queue.push_back(&core.artificial_precondition);
+
+    for (FactProxy init_fact : state) {
+        RelaxedProposition *init_prop = core.get_proposition(init_fact);
+        init_prop->status = BEFORE_GOAL_ZONE;
+        cut_computation_queue.push_back(init_prop);
+    }
+
+    while (!cut_computation_queue.empty()) {
+        RelaxedProposition *prop = cut_computation_queue.back();
+        cut_computation_queue.pop_back();
         const vector<RelaxedOperator *> &triggered_operators =
             prop->precondition_of;
         for (RelaxedOperator *relaxed_op : triggered_operators) {
-            if (relaxed_op->h_max_supporter == prop) {
+            if (relaxed_op->heuristic_supporter == prop) {
                 bool reached_goal_zone = false;
+
+                // Here we check if the operator can reach the goal zone.
+                // If it can, we add it to the cut, as it bridges the gap
+                // between the initial state region and the goal zone.
                 for (RelaxedProposition *effect : relaxed_op->effects) {
                     if (effect->status == GOAL_ZONE) {
-                        assert(relaxed_op->cost > 0);
+                        // With h_random we can potentially end up
+                        // having the artificial goal operator in the cut
+                        // assert(relaxed_op->cost > 0);
                         reached_goal_zone = true;
                         cut.push_back(relaxed_op);
                         break;
                     }
                 }
+                // If the operator does not reach the goal zone, the effects
+                // are added to BEFORE_GOAL_ZONE.
                 if (!reached_goal_zone) {
                     for (RelaxedProposition *effect : relaxed_op->effects) {
                         if (effect->status != BEFORE_GOAL_ZONE) {
                             assert(effect->status == REACHED);
                             effect->status = BEFORE_GOAL_ZONE;
-                            second_exploration_queue.push_back(effect);
+                            cut_computation_queue.push_back(effect);
                         }
                     }
                 }
@@ -233,6 +546,7 @@ void LandmarkCutLandmarks::second_exploration(
         }
     }
 }
+
 
 static bool has_no_zero_cost_achiever(const RelaxedProposition *prop) {
     for (const RelaxedOperator *op : prop->effect_of) {
@@ -243,26 +557,27 @@ static bool has_no_zero_cost_achiever(const RelaxedProposition *prop) {
     return true;
 }
 
-void LandmarkCutLandmarks::break_supporter_ties(RelaxedOperator *op) {
+
+void LandmarkCutLandmarks::break_supporter_ties(RelaxedOperator *op) { // adaption by @enya
     if (dont_tie_break) {
         return;
     }
     for (RelaxedProposition *pre : op->preconditions) {
-        if (pre->h_max_cost != op->h_max_supporter_cost) {
+        if (pre->heuristic_cost != op->heuristic_supporter_cost) {
             continue;
         }
         if (use_border_detection && has_no_zero_cost_achiever(pre)) {
-            op->h_max_supporter = pre;
+            op->heuristic_supporter = pre;
             break;
         }
         if (use_goal_zone_detection && pre->status == GOAL_ZONE) {
-            op->h_max_supporter = pre;
+            op->heuristic_supporter = pre;
             break;
         }
     }
 }
 
-void LandmarkCutLandmarks::mark_goal_plateau(RelaxedProposition *subgoal) {
+void LandmarkCutBackwardExploration::mark_goal_plateau(RelaxedProposition *subgoal) {
     /*
       NOTE: subgoal can be null if we got here via recursion through
       a zero-cost action that is relaxed unreachable. (This can only
@@ -273,47 +588,36 @@ void LandmarkCutLandmarks::mark_goal_plateau(RelaxedProposition *subgoal) {
         subgoal->status = GOAL_ZONE;
         for (RelaxedOperator *achiever : subgoal->effect_of)
             if (achiever->cost == 0) {
-                break_supporter_ties(achiever);
-                mark_goal_plateau(achiever->h_max_supporter);
+                landmarks.break_supporter_ties(achiever);
+                mark_goal_plateau(achiever->heuristic_supporter);
             }
     }
 }
 
-void LandmarkCutLandmarks::validate_h_max() const {
-#ifndef NDEBUG
-    /*
-      Using conditional compilation to avoid complaints about unused
-      variables when using NDEBUG. This whole code does nothing useful
-      when assertions are switched off anyway.
-    */
-    for (const RelaxedOperator &op : relaxed_operators) {
-        if (op.unsatisfied_preconditions) {
-            bool reachable = true;
-            for (RelaxedProposition *pre : op.preconditions) {
-                if (pre->status == UNREACHED) {
-                    reachable = false;
-                    break;
-                }
-            }
-            assert(!reachable);
-            assert(!op.h_max_supporter);
-        } else {
-            assert(op.h_max_supporter);
-            int h_max_cost = op.h_max_supporter_cost;
-            assert(h_max_cost == op.h_max_supporter->h_max_cost);
-            for (RelaxedProposition *pre : op.preconditions) {
-                assert(pre->status != UNREACHED);
-                assert(pre->h_max_cost <= h_max_cost);
-            }
-        }
-    }
-#endif
+
+/*******************************************************
+ * LANDMARK CUT LANDMARKS
+ *******************************************************/
+/**
+ * @brief Initialize the landmark cut landmarks.
+ */
+
+    // goal_zone_detection etc by @enya
+    LandmarkCutLandmarks::LandmarkCutLandmarks(const TaskProxy &task_proxy, bool use_goal_zone_detection,
+            bool use_border_detection, const PCFStrategy &pcf_strategy, unsigned int seed)
+    : use_goal_zone_detection(use_goal_zone_detection),
+      use_border_detection(use_border_detection),
+      dont_tie_break(!use_border_detection && !use_goal_zone_detection),
+      core(task_proxy),
+      backward(core, *this),
+      precondition_choice_function(pcf_strategy, seed) {
+    heuristic = precondition_choice_function.get_heuristic_exploration(core);
 }
 
 bool LandmarkCutLandmarks::compute_landmarks(
     const State &state, const CostCallback &cost_callback,
     const LandmarkCallback &landmark_callback) {
-    for (RelaxedOperator &op : relaxed_operators) {
+    for (RelaxedOperator &op : core.relaxed_operators) {
         op.cost = op.base_cost;
     }
     /*
@@ -324,26 +628,46 @@ bool LandmarkCutLandmarks::compute_landmarks(
     */
     vector<RelaxedOperator *> cut;
     Landmark landmark;
-    vector<RelaxedProposition *> second_exploration_queue;
-    first_exploration(state);
-    // validate_h_max();  // too expensive to use even in regular debug mode
-    if (artificial_goal.status == UNREACHED)
+    vector<RelaxedProposition *> cut_computation_queue;
+    // First forward exploration to compute the h_max values.
+    heuristic->heuristic_exploration(state);    // validate_h_max();  // too expensive to use even in regular debug mode
+
+    if (core.artificial_goal.status == UNREACHED)
         return true;
 
-    while (artificial_goal.h_max_cost != 0) {
-        mark_goal_plateau(&artificial_goal);
+    // we continue as long as the artificial goal is not reached
+    while (core.artificial_goal.heuristic_cost != 0) {
+        // Here we would first calculate the justification graph,
+        // for the current problem. We do not need this here, as we
+        // store the heuristic_supporter in the relaxed operators.
+        // This essentially is the justification graph, but
+        // without the need to compute it explicitly.
+
+        // First we mark the goal zone
+        backward.mark_goal_plateau(&core.artificial_goal);
         assert(cut.empty());
-        second_exploration(state, second_exploration_queue, cut);
+
+        // Backward exploration to find the cut (operators that
+        // can reach the goal zone).
+        cut_computation_queue.clear();
+        backward.cut_computation(state, cut_computation_queue, cut);
         assert(!cut.empty());
+        // here we find the minimum cost of the cut (starting
+        // with a cut_cost of 'infinity')
         int cut_cost = numeric_limits<int>::max();
         for (RelaxedOperator *op : cut)
             cut_cost = min(cut_cost, op->cost);
+        // then we substract that minimum cost from the cut
+        // operators' costs
         for (RelaxedOperator *op : cut)
             op->cost -= cut_cost;
-
+        // This callback returns the cost of the cut to
+        // the caller (if it is not null).
         if (cost_callback) {
             cost_callback(cut_cost);
         }
+        // This callback returns the cut as a vector of operator indices
+        // to the caller (if it is not null).
         if (landmark_callback) {
             landmark.clear();
             for (RelaxedOperator *op : cut) {
@@ -352,7 +676,7 @@ bool LandmarkCutLandmarks::compute_landmarks(
             landmark_callback(landmark, cut_cost);
         }
 
-        first_exploration_incremental(cut);
+        heuristic->heuristic_exploration_incremental(cut);
         // validate_h_max();  // too expensive to use even in regular debug mode
         cut.clear();
 
@@ -362,14 +686,14 @@ bool LandmarkCutLandmarks::compute_landmarks(
           or something based on total_cost, so that we don't need a per-round
           reinitialization.
         */
-        for (auto &var_props : propositions) {
+        for (auto &var_props : core.propositions) {
             for (RelaxedProposition &prop : var_props) {
                 if (prop.status == GOAL_ZONE || prop.status == BEFORE_GOAL_ZONE)
                     prop.status = REACHED;
             }
         }
-        artificial_goal.status = REACHED;
-        artificial_precondition.status = REACHED;
+        core.artificial_goal.status = REACHED;
+        core.artificial_precondition.status = REACHED;
     }
     return false;
 }
