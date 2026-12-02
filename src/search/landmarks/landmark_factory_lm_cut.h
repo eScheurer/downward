@@ -16,7 +16,9 @@ namespace landmarks {
 
 
 class LandmarkFactoryLMCut : public LandmarkFactory {
-    void generate_lm_cut_landmarks(const TaskProxy &task_proxy, PCFStrategy strategy = PCFStrategy::HMAX) const;
+    void generate_lm_cut_landmarks(
+        const std::shared_ptr<AbstractTask> &task,
+        PCFStrategy strategy = PCFStrategy::HMAX) const;
     void generate_landmarks(
         const std::shared_ptr<AbstractTask> &task) override;
 
@@ -28,6 +30,7 @@ class LandmarkFactoryLMCut : public LandmarkFactory {
 public:
     LandmarkFactoryLMCut(
         const std::shared_ptr<AbstractTask> &task,
+        const std::shared_ptr<PreconditionChoiceFunction> &pcf,
         utils::Verbosity verbosity);
 
     virtual bool supports_conditional_effects() const override;

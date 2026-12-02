@@ -20,7 +20,7 @@ LandmarkCutHeuristic::LandmarkCutHeuristic(
     utils::Verbosity verbosity)
     : Heuristic(task, cache_estimates, description, verbosity),
       landmark_generator(make_unique<LandmarkCutLandmarks>(
-          task_proxy, use_goal_zone_detection, use_border_detection)) {
+          task, use_goal_zone_detection, use_border_detection)) {
     if (log.is_at_least_normal()) {
         log << "Initializing landmark cut heuristic..." << endl;
     }

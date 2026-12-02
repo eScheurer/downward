@@ -21,9 +21,8 @@ LMCutConstraints::LMCutConstraints(
 
 void LMCutConstraints::initialize_constraints(
     const shared_ptr<AbstractTask> &task, lp::LinearProgram &) {
-    TaskProxy task_proxy(*task);
     landmark_generator = make_unique<lm_cut_heuristic::LandmarkCutLandmarks>(
-        task_proxy, use_goal_zone_detection, use_border_detection);
+        task, use_goal_zone_detection, use_border_detection);
 }
 
 bool LMCutConstraints::update_constraints(
