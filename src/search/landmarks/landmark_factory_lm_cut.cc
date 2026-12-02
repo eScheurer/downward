@@ -11,10 +11,10 @@ using namespace std;
 namespace landmarks {
     LandmarkFactoryLMCut::LandmarkFactoryLMCut(
         const std::shared_ptr<AbstractTask> &task,
-        const shared_ptr<PreconditionChoiceFunction> &pcf,
+        const vector<shared_ptr<PreconditionChoiceFunction>> &pcfs,
         utils::Verbosity verbosity)
     : LandmarkFactory(task, verbosity) {
-    utils::unused_variable(pcf);
+    utils::unused_variable(pcfs);
 }
 
 void LandmarkFactoryLMCut::generate_lm_cut_landmarks(const shared_ptr<AbstractTask> &task, PCFStrategy strategy) const {
@@ -66,16 +66,16 @@ void LandmarkFactoryLMCut::generate_lm_cut_landmarks(const shared_ptr<AbstractTa
     public:
         LandmarkFactoryLMCutFeature() : TypedFeature("lm_cut") {
             add_landmark_factory_options_to_feature(*this);
-            add_option<shared_ptr<TaskIndependentPreconditionChoiceFunction>>(
-                "pcf", "precondition choice function", "pcf_hmax()");
+            add_list_option<shared_ptr<TaskIndependentPreconditionChoiceFunction>>(
+                "pcfs", "precondition choice functions", "[pcf_hmax()]");
         }
 
     virtual std::shared_ptr<TaskIndependentLandmarkFactory> create_component(
         const plugins::Options &opts) const override {
         return components::make_auto_task_independent_component<
             LandmarkFactoryLMCut, LandmarkFactory>(
-            opts.get<shared_ptr<TaskIndependentPreconditionChoiceFunction>>(
-                "pcf"),
+            opts.get_list<shared_ptr<TaskIndependentPreconditionChoiceFunction>>(
+                "pcfs"),
             get_landmark_factory_arguments_from_options(opts));
         }
     };

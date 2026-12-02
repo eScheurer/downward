@@ -30,7 +30,7 @@ class LandmarkFactoryLMCut : public LandmarkFactory {
 public:
     LandmarkFactoryLMCut(
         const std::shared_ptr<AbstractTask> &task,
-        const std::shared_ptr<PreconditionChoiceFunction> &pcf,
+        const std::vector<std::shared_ptr<PreconditionChoiceFunction>> &pcfs,
         utils::Verbosity verbosity);
 
     virtual bool supports_conditional_effects() const override;
