@@ -603,14 +603,15 @@ void LandmarkCutBackwardExploration::mark_goal_plateau(RelaxedProposition *subgo
  */
 
     // goal_zone_detection etc by @enya
-    LandmarkCutLandmarks::LandmarkCutLandmarks(const TaskProxy &task_proxy, bool use_goal_zone_detection,
-            bool use_border_detection, const PCFStrategy &pcf_strategy, unsigned int seed)
+LandmarkCutLandmarks::LandmarkCutLandmarks(
+    const shared_ptr<AbstractTask> &task, bool use_goal_zone_detection,
+    bool use_border_detection, const PCFStrategy &pcf_strategy, unsigned int seed)
     : use_goal_zone_detection(use_goal_zone_detection),
       use_border_detection(use_border_detection),
       dont_tie_break(!use_border_detection && !use_goal_zone_detection),
-      core(task_proxy),
+      core(TaskProxy(*task)),
       backward(core, *this),
-      precondition_choice_function(pcf_strategy, seed) {
+      precondition_choice_function(task, pcf_strategy, seed) {
     heuristic = precondition_choice_function.get_heuristic_exploration(core);
 }
 

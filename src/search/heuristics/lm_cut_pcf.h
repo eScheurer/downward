@@ -4,6 +4,8 @@
 #ifndef HEURISTICS_LM_CUT_PCF_H
 #define HEURISTICS_LM_CUT_PCF_H
 
+#include "../component.h"
+
 #include <iostream>
 #include <memory>
 #include <random>
@@ -19,14 +21,18 @@ enum class PCFStrategy {
     ALMOST_RANDOM
 };
 
-class PreconditionChoiceFunction {
+class PreconditionChoiceFunction : public components::TaskSpecificComponent {
 protected:
     PCFStrategy pcf_strategy;
     unsigned int seed;
 public:
     std::unique_ptr<LandmarkCutHeuristicExploration> get_heuristic_exploration(LandmarkCutCore &core);
-    PreconditionChoiceFunction(const PCFStrategy &pcf_strategy, unsigned int seed);
+    PreconditionChoiceFunction(
+        const std::shared_ptr<AbstractTask> &task,
+        const PCFStrategy &pcf_strategy, unsigned int seed);
 };
+using TaskIndependentPreconditionChoiceFunction =
+    components::TaskIndependentComponent<PreconditionChoiceFunction>;
 
 std::ostream &operator<<(std::ostream &os, const PCFStrategy &pcf_strategy);
 }

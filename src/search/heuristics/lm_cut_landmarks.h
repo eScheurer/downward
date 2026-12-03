@@ -196,7 +196,7 @@ public:
     using LandmarkCallback = std::function<void(const Landmark &, int)>;
 
     LandmarkCutLandmarks(
-        const TaskProxy &task_proxy, bool use_goal_zone_detection,
+        const std::shared_ptr<AbstractTask> &task, bool use_goal_zone_detection,
         bool use_border_detection, const PCFStrategy &pdc_strategy = PCFStrategy::HMAX, unsigned int seed = 12);
 
     /*
