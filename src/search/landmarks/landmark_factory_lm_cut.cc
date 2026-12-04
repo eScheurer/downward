@@ -5,6 +5,8 @@
 #include "../heuristics/lm_cut_landmarks.h"
 #include "../task_proxy.h"
 #include "../plugins/plugin.h"
+#include "../heuristics/lm_cut_pcf.h"
+#include "../heuristics/lm_cut_heuristic.h"
 
 using namespace std;
 
@@ -13,16 +15,17 @@ namespace landmarks {
         const std::shared_ptr<AbstractTask> &task,
         const vector<shared_ptr<PreconditionChoiceFunction>> &pcfs,
         utils::Verbosity verbosity)
-    : LandmarkFactory(task, verbosity) {
-    utils::unused_variable(pcfs);
+    : LandmarkFactory(task, verbosity),
+        pcfs(pcfs){
 }
 
-void LandmarkFactoryLMCut::generate_lm_cut_landmarks(const shared_ptr<AbstractTask> &task, PCFStrategy strategy) const {
-        LandmarkCutLandmarks lm_cut(task, true, true, strategy);
+void LandmarkFactoryLMCut::generate_lm_cut_landmarks(const shared_ptr<AbstractTask> &task, const shared_ptr<PreconditionChoiceFunction> &pcf) const {
+        PCFStrategy strategy = pcf->get_pcf_strategy();
+        unsigned int seed = pcf->get_seed();
+        LandmarkCutLandmarks lm_cut(task, true, true, strategy, seed);
 
         State state = task_proxy.get_initial_state();
         vector<vector<int>> landmarkSet;
-        // entweder um parameter erweitern oder abhängig von prcondition choice if case machen
         lm_cut.compute_landmarks(
             state, nullptr,
             [&landmarkSet](const vector<int> &lm, int) {
@@ -41,18 +44,13 @@ void LandmarkFactoryLMCut::generate_lm_cut_landmarks(const shared_ptr<AbstractTa
     }
 
     void LandmarkFactoryLMCut::generate_landmarks(const std::shared_ptr<AbstractTask> &task) {
-        if (log.is_at_least_normal()) {
-            log << "Generating landmarks in the initial state with LM-Cut."
-                << endl;
+        for (const auto & pcf : pcfs) {
+            if (log.is_at_least_normal()) {
+                log << "Generating landmarks in the initial state with LM-Cut using PCF " << pcf->get_pcf_strategy() << "."
+                    << endl;
+            }
+            generate_lm_cut_landmarks(task, pcf); //for h_max
         }
-        generate_lm_cut_landmarks(task); //for h_max
-        generate_lm_cut_landmarks(task, PCFStrategy::HADD); //for h_max
-        log << "HADD landmarks generated!"
-                 << endl;
-        generate_lm_cut_landmarks(task, PCFStrategy::RANDOM); //for h_add
-        log << "RANDOM landmarks generated!"
-                 << endl;
-
         achievers_calculated = true;
         landmark_graph->set_landmark_ids();
     }

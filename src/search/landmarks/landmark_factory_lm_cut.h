@@ -18,14 +18,13 @@ namespace landmarks {
 class LandmarkFactoryLMCut : public LandmarkFactory {
     void generate_lm_cut_landmarks(
         const std::shared_ptr<AbstractTask> &task,
-        PCFStrategy strategy = PCFStrategy::HMAX) const;
+        const std::shared_ptr<PreconditionChoiceFunction> &pcf) const;
     void generate_landmarks(
         const std::shared_ptr<AbstractTask> &task) override;
 
     std::unordered_set<int> first_achievers;
     std::unordered_set<int> possible_achievers;
-
-
+    std::vector<std::shared_ptr<PreconditionChoiceFunction>> pcfs;
 
 public:
     LandmarkFactoryLMCut(

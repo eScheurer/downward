@@ -30,6 +30,9 @@ public:
     PreconditionChoiceFunction(
         const std::shared_ptr<AbstractTask> &task,
         const PCFStrategy &pcf_strategy, unsigned int seed);
+
+    PCFStrategy get_pcf_strategy() const { return pcf_strategy; }
+    unsigned int get_seed() const { return seed; }
 };
 using TaskIndependentPreconditionChoiceFunction =
     components::TaskIndependentComponent<PreconditionChoiceFunction>;
