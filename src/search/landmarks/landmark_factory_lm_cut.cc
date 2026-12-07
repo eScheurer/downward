@@ -29,14 +29,18 @@ void LandmarkFactoryLMCut::generate_lm_cut_landmarks(const shared_ptr<AbstractTa
         lm_cut.compute_landmarks(
             state, nullptr,
             [&landmarkSet](const vector<int> &lm, int) {
-                if (find(lm.begin(), lm.end(), -1) != lm.end()) // the syntax of this line was made with the help of AI
+                if (ranges::find(lm, -1) != lm.end()) // the syntax of this line was made with the help of AI
                     return;
                 landmarkSet.push_back(lm);
             });
         //The landmark_callback Lambda was constructed with the help of AI. TODO: propper declaration
-
         for (const vector<int> &L : landmarkSet) { //for each
             Landmark l({}, DISJUNCTIVE_ACTION);
+            unordered_set<int> achievers(L.begin(), L.end()); // The syntax on how to convert landmarks to an unordered_set was made with the help of AI.
+            if (is_duplicate(achievers)) { // duplicate detection
+                log << "Duplicate Landmark detected." << endl;
+                continue;
+            }
             l.possible_achievers.insert(L.begin(), L.end());
             l.first_achievers.insert(L.begin(), L.end());
             landmark_graph->add_landmark(move(l));
@@ -54,6 +58,17 @@ void LandmarkFactoryLMCut::generate_lm_cut_landmarks(const shared_ptr<AbstractTa
         achievers_calculated = true;
         landmark_graph->set_landmark_ids();
     }
+
+
+    bool LandmarkFactoryLMCut::is_duplicate(const unordered_set<int> &achievers) const {
+        for (auto &node : *landmark_graph) {
+            Landmark existing = node->get_landmark();
+            if (existing.type == DISJUNCTIVE_ACTION && achievers == existing.possible_achievers) {
+                return true;
+            }
+        } return false;
+    }
+
 
     bool LandmarkFactoryLMCut::supports_conditional_effects() const {
         return false;

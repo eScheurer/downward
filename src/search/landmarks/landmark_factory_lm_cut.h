@@ -22,6 +22,8 @@ class LandmarkFactoryLMCut : public LandmarkFactory {
     void generate_landmarks(
         const std::shared_ptr<AbstractTask> &task) override;
 
+    bool is_duplicate(const std::unordered_set<int> &achievers) const;
+
     std::unordered_set<int> first_achievers;
     std::unordered_set<int> possible_achievers;
     std::vector<std::shared_ptr<PreconditionChoiceFunction>> pcfs;
