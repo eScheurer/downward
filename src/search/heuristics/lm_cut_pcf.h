@@ -33,6 +33,9 @@ public:
 
     PCFStrategy get_pcf_strategy() const { return pcf_strategy; }
     unsigned int get_seed() const { return seed; }
+    void set_seed(unsigned int newSeed) {
+        seed = newSeed;
+    }
 };
 using TaskIndependentPreconditionChoiceFunction =
     components::TaskIndependentComponent<PreconditionChoiceFunction>;

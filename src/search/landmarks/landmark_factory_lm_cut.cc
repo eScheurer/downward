@@ -19,18 +19,21 @@ namespace landmarks {
         pcfs(pcfs){
 }
 
-void LandmarkFactoryLMCut::generate_lm_cut_landmarks(const shared_ptr<AbstractTask> &task, const shared_ptr<PreconditionChoiceFunction> &pcf) const {
+bool LandmarkFactoryLMCut::generate_lm_cut_landmarks(const shared_ptr<AbstractTask> &task, const shared_ptr<PreconditionChoiceFunction> &pcf) const {
         PCFStrategy strategy = pcf->get_pcf_strategy();
         unsigned int seed = pcf->get_seed();
         LandmarkCutLandmarks lm_cut(task, true, true, strategy, seed);
 
         State state = task_proxy.get_initial_state();
         vector<vector<int>> landmarkSet;
+        bool success = true; // to capture if generation was unsuccessful
         lm_cut.compute_landmarks(
             state, nullptr,
-            [&landmarkSet](const vector<int> &lm, int) {
-                if (ranges::find(lm, -1) != lm.end()) // the syntax of this line was made with the help of AI
+            [&landmarkSet, &success](const vector<int> &lm, int) {
+                if (ranges::find(lm, -1) != lm.end()) { // the syntax of this line was made with the help of AI
+                    success = false;
                     return;
+                }
                 landmarkSet.push_back(lm);
             });
         //The landmark_callback Lambda was constructed with the help of AI. TODO: propper declaration
@@ -45,6 +48,7 @@ void LandmarkFactoryLMCut::generate_lm_cut_landmarks(const shared_ptr<AbstractTa
             l.first_achievers.insert(L.begin(), L.end());
             landmark_graph->add_landmark(move(l));
         }
+        return success;
     }
 
     void LandmarkFactoryLMCut::generate_landmarks(const std::shared_ptr<AbstractTask> &task) {
@@ -53,7 +57,12 @@ void LandmarkFactoryLMCut::generate_lm_cut_landmarks(const shared_ptr<AbstractTa
                 log << "Generating landmarks in the initial state with LM-Cut using PCF " << pcf->get_pcf_strategy() << "."
                     << endl;
             }
-            generate_lm_cut_landmarks(task, pcf); //for h_max
+            if (!generate_lm_cut_landmarks(task, pcf) && pcf->get_pcf_strategy() == PCFStrategy::RANDOM){ // only one retry
+                log << "LM generation retry for RANDOM." << endl;
+                pcf->set_seed(pcf->get_seed()+1);
+                bool success = generate_lm_cut_landmarks(task, pcf);
+                log << "LM retry was success" << boolalpha << success << "." << endl;
+            }
         }
         achievers_calculated = true;
         landmark_graph->set_landmark_ids();
