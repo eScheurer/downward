@@ -16,7 +16,7 @@ namespace landmarks {
 
 
 class LandmarkFactoryLMCut : public LandmarkFactory {
-    bool generate_lm_cut_landmarks(
+    void generate_lm_cut_landmarks(
         const std::shared_ptr<AbstractTask> &task,
         const std::shared_ptr<PreconditionChoiceFunction> &pcf) const;
     void generate_landmarks(
