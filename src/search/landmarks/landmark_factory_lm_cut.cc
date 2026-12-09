@@ -29,8 +29,6 @@ void LandmarkFactoryLMCut::generate_lm_cut_landmarks(const shared_ptr<AbstractTa
         lm_cut.compute_landmarks(
             state, nullptr,
             [&landmarkSet](const vector<int> &lm, int) {
-                if (ranges::find(lm, -1) != lm.end()) // the syntax of this line was made with the help of AI
-                    return;
                 landmarkSet.push_back(lm);
             });
         //The landmark_callback Lambda was constructed with the help of AI. TODO: propper declaration
@@ -53,7 +51,7 @@ void LandmarkFactoryLMCut::generate_lm_cut_landmarks(const shared_ptr<AbstractTa
                 log << "Generating landmarks in the initial state with LM-Cut using PCF " << pcf->get_pcf_strategy() << "."
                     << endl;
             }
-            generate_lm_cut_landmarks(task, pcf); //for h_max
+            generate_lm_cut_landmarks(task, pcf); //default h_max
         }
         achievers_calculated = true;
         landmark_graph->set_landmark_ids();
