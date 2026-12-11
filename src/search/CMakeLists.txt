@@ -907,6 +907,8 @@ create_fast_downward_library(
         landmarks/landmark_status_manager
         landmarks/landmark_sum_heuristic
         landmarks/util
+        cost_saturation/greedy_order_utils
+        cost_saturation/types
     DEPENDS
         default_value_axioms_task
         lp_solver

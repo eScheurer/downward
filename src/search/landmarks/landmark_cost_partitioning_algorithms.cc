@@ -4,14 +4,22 @@
 #include "landmark_graph.h"
 #include "landmark_status_manager.h"
 
+#include "../algorithms/max_cliques.h"
+#include "../cost_saturation/greedy_order_utils.h"
+#include "../cost_saturation/types.h"
 #include "../utils/collections.h"
 #include "../utils/language.h"
+#include "../utils/logging.h"
+#include "../utils/rng.h"
+#include <numeric>
 
 #include <algorithm>
 #include <cstdlib>
 #include <limits>
 
+// TODO: The implementation for saturated cost partitioning is copied/base on the Scorpion Planer, declaration
 using namespace std;
+using cost_saturation::ScoringFunction;
 
 namespace landmarks {
 CostPartitioningAlgorithm::CostPartitioningAlgorithm(
@@ -27,10 +35,78 @@ static const unordered_set<int> &get_achievers(
 
 UniformCostPartitioningAlgorithm::UniformCostPartitioningAlgorithm(
     const vector<int> &operator_costs, const LandmarkGraph &graph,
-    const bool use_action_landmarks)
+    const bool use_action_landmarks, bool reuse_costs, bool greedy,
+    enum cost_saturation::ScoringFunction scoring_function,
+    const shared_ptr<utils::RandomNumberGenerator> &rng)
     : CostPartitioningAlgorithm(operator_costs, graph),
-      use_action_landmarks(use_action_landmarks) {
+      use_action_landmarks(use_action_landmarks),
+      reuse_costs(reuse_costs),
+      greedy(greedy),
+      scoring_function(scoring_function),
+      rng(rng),
+      original_costs(operator_costs.begin(), operator_costs.end()){
 }
+
+
+vector<int> UniformCostPartitioningAlgorithm::compute_landmark_order(
+    const vector<vector<int>> &achievers_by_lm) {
+    vector<int> order(achievers_by_lm.size());
+    iota(order.begin(), order.end(), 0);
+
+    // Compute h-values and saturated costs for each landmark.
+    vector<int> h_values;
+    h_values.reserve(achievers_by_lm.size());
+    vector<int> used_costs;
+    used_costs.reserve(achievers_by_lm.size());
+    for (const vector<int> &achievers : achievers_by_lm) {
+        int min_cost = numeric_limits<int>::max();
+        for (int op_id : achievers) {
+            assert(utils::in_bounds(op_id, operator_costs));
+            min_cost = min(min_cost, operator_costs[op_id]);
+        }
+        h_values.push_back(min_cost);
+        used_costs.push_back(min_cost * achievers.size());
+    }
+    assert(h_values.size() == achievers_by_lm.size());
+    assert(used_costs.size() == achievers_by_lm.size());
+
+    if (scoring_function == ScoringFunction::MIN_STOLEN_COSTS ||
+        scoring_function == ScoringFunction::MAX_HEURISTIC_PER_STOLEN_COSTS) {
+        vector<int> surplus_costs = operator_costs;
+        for (size_t i = 0; i < achievers_by_lm.size(); ++i) {
+            const vector<int> &achievers = achievers_by_lm[i];
+            for (int op_id : achievers) {
+                surplus_costs[op_id] -= h_values[i];
+            }
+        }
+        used_costs.clear();
+        int i = 0;
+        for (const vector<int> &achievers : achievers_by_lm) {
+            int wanted_by_lm = h_values[i];
+            int stolen = 0;
+            for (int op_id : achievers) {
+                stolen += cost_saturation::compute_stolen_costs(
+                    wanted_by_lm, surplus_costs[op_id]);
+            }
+            used_costs.push_back(stolen);
+            ++i;
+        }
+        assert(used_costs.size() == achievers_by_lm.size());
+    }
+
+    vector<double> scores;
+    scores.reserve(achievers_by_lm.size());
+    for (size_t i = 0; i < achievers_by_lm.size(); ++i) {
+        scores.push_back(cost_saturation::compute_score(
+            h_values[i], used_costs[i], scoring_function));
+    }
+    sort(order.begin(), order.end(), [&](int i, int j) {
+        return scores[i] > scores[j];
+    });
+
+    return order;
+}
+
 
 /* Compute which operator achieves how many landmarks. Along the way, mark
    action landmarks and sum up their costs. */
@@ -106,27 +182,70 @@ vector<const LandmarkNode *> UniformCostPartitioningAlgorithm::second_pass(
 // Compute the cost partitioning.
 double UniformCostPartitioningAlgorithm::third_pass(
     const vector<const LandmarkNode *> &uncovered_landmarks,
-    const vector<int> &landmarks_achieved_by_operator, ConstBitsetView &past,
+    vector<int> &landmarks_achieved_by_operator, ConstBitsetView &past,
     ConstBitsetView &future) {
     double cost = 0;
-    for (const LandmarkNode *node : uncovered_landmarks) {
-        // TODO: Iterate over Landmarks instead of LandmarkNodes.
-        int id = node->get_id();
-        assert(future.test(id));
-        utils::unused_variable(future);
-        const unordered_set<int> &achievers =
-            get_achievers(node->get_landmark(), past.test(id));
-        double min_cost = numeric_limits<double>::max();
-        for (int op_id : achievers) {
-            assert(utils::in_bounds(op_id, landmarks_achieved_by_operator));
-            int num_achieved = landmarks_achieved_by_operator[op_id];
-            assert(num_achieved >= 1);
-            assert(utils::in_bounds(op_id, operator_costs));
-            double partitioned_cost =
-                static_cast<double>(operator_costs[op_id]) / num_achieved;
-            min_cost = min(min_cost, partitioned_cost);
+
+    if (reuse_costs || greedy) {
+        // UOCP + ZOCP + SCP
+        remaining_costs = original_costs;
+        vector<vector<int>> achievers_by_lm;
+        achievers_by_lm.reserve(uncovered_landmarks.size());
+        for (const LandmarkNode *node : uncovered_landmarks) {
+            // TODO: Iterate over Landmarks instead of LandmarkNodes.
+            int id = node->get_id();
+            assert(future.test(id));
+            const unordered_set<int> &achievers =
+                get_achievers(node->get_landmark(), past.test(id));
+            achievers_by_lm.emplace_back(achievers.begin(), achievers.end());
         }
-        cost += min_cost;
+        for (int lm_id : compute_landmark_order(achievers_by_lm)) {
+            const vector<int> &achievers = achievers_by_lm[lm_id];
+            double min_cost = numeric_limits<double>::max();
+            for (int op_id : achievers) {
+                assert(utils::in_bounds(op_id, landmarks_achieved_by_operator));
+                int num_achieved = landmarks_achieved_by_operator[op_id];
+                assert(num_achieved >= 1);
+                assert(utils::in_bounds(op_id, remaining_costs));
+                double partitioned_cost =
+                    greedy ? remaining_costs[op_id]
+                           : remaining_costs[op_id] / num_achieved;
+                min_cost = min(min_cost, partitioned_cost);
+            }
+            cost += min_cost;
+            for (int op_id : achievers) {
+                assert(utils::in_bounds(op_id, remaining_costs));
+                double &remaining_cost = remaining_costs[op_id];
+                assert(remaining_cost >= 0);
+                if (reuse_costs) {
+                    remaining_cost -= min_cost;
+                } else {
+                    remaining_cost = 0.0;
+                }
+                assert(remaining_cost >= 0);
+                --landmarks_achieved_by_operator[op_id];
+            }
+        }
+    } else {
+        for (const LandmarkNode *node : uncovered_landmarks) {
+        // TODO: Iterate over Landmarks instead of LandmarkNodes.
+            int id = node->get_id();
+            assert(future.test(id));
+            utils::unused_variable(future);
+            const unordered_set<int> &achievers =
+                get_achievers(node->get_landmark(), past.test(id));
+            double min_cost = numeric_limits<double>::max();
+            for (int op_id : achievers) {
+                assert(utils::in_bounds(op_id, landmarks_achieved_by_operator));
+                int num_achieved = landmarks_achieved_by_operator[op_id];
+                assert(num_achieved >= 1);
+                assert(utils::in_bounds(op_id, operator_costs));
+                double partitioned_cost =
+                    static_cast<double>(operator_costs[op_id]) / num_achieved;
+                min_cost = min(min_cost, partitioned_cost);
+            }
+            cost += min_cost;
+        }
     }
     return cost;
 }

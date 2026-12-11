@@ -5,12 +5,19 @@
 
 #include "../lp/lp_solver.h"
 
+// TODO: The implementation for saturated cost partitioning is copied/base on the Scorpion Planer, declaration
+
+namespace cost_saturation {
+    enum class ScoringFunction;
+}
+
 namespace landmarks {
 class CostPartitioningAlgorithm;
 
 enum class CostPartitioningMethod {
     OPTIMAL,
     UNIFORM,
+    SATURATED
 };
 
 class LandmarkCostPartitioningHeuristic : public LandmarkHeuristic {
@@ -20,7 +27,8 @@ class LandmarkCostPartitioningHeuristic : public LandmarkHeuristic {
         const std::shared_ptr<LandmarkFactory> &landmark_factory);
     void set_cost_partitioning_algorithm(
         CostPartitioningMethod cost_partitioning, lp::LPSolverType lpsolver,
-        bool use_action_landmarks);
+        bool use_action_landmarks,
+        cost_saturation::ScoringFunction scoring_function, int random_seed);
 
     int get_heuristic_value(const State &ancestor_state) override;
 public:
@@ -30,7 +38,8 @@ public:
         bool prog_goal, bool prog_gn, bool prog_r, bool cache_estimates,
         const std::string &description, utils::Verbosity verbosity,
         CostPartitioningMethod cost_partitioning, bool alm,
-        lp::LPSolverType lpsolver);
+        lp::LPSolverType lpsolver,
+        cost_saturation::ScoringFunction scoring_function, int random_seed);
 
     virtual bool is_safe() const override;
 };
