@@ -3,6 +3,7 @@ import re
 
 from lab.parser import Parser
 
+# for counting landmarks
 
 class CommonParser(Parser):
     def add_repeated_pattern(
@@ -50,6 +51,11 @@ def get_parser():
     parser.add_repeated_pattern(
         "h_values",
         r"New best heuristic value for .+: (\d+)\n",
+        type=int,
+    )
+    parser.add_bottom_up_pattern(
+        "landmark_amount",
+        r"Discovered (\d+) landmarks, of which \d+ are disjunctive and \d+ are conjunctive and \d+ are action\.",
         type=int,
     )
     return parser

@@ -91,7 +91,6 @@ project.add_absolute_report(
 )
 
 # The following block of code was made by AI. It solves a macOS-specific problem and removes the memory limit for local usage.
-# TODO: proper AI declaration
 def strip_memory_limit(opts):
     result, skip = [], False
     for opt in opts:

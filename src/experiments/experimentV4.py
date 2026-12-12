@@ -59,6 +59,7 @@ ATTRIBUTES = [
     "score_reopened",
     "score_total_time",
     "expansions_until_last_jump",
+    "landmark_amount",
     project.EVALUATIONS_PER_TIME,
 ]
 
@@ -92,7 +93,6 @@ project.add_absolute_report(
 )
 
 # The following block of code was made by AI. It solves a macOS-specific problem and removes the memory limit for local usage.
-# TODO: proper AI declaration
 def strip_memory_limit(opts):
     result, skip = [], False
     for opt in opts:
@@ -117,14 +117,14 @@ pairs = [
     ("lmcut", "action_og", "action_saturated", "action_pcf", "action_saturated_pcf"),
 ]
 suffix = "-rel" if project.RELATIVE else ""
-for algo1, algo2, algo3, algo4 in pairs:
+for algo1, algo2, algo3, algo4, algo5 in pairs:
     for attr in attributes:
         exp.add_report(
             project.ScatterPlotReport(
                 relative=project.RELATIVE,
                 get_category=None if project.TEX else lambda run1, run2: run1["domain"],
                 attributes=[attr],
-                filter_algorithm=[algo1, algo2, algo3, algo4],
+                filter_algorithm=[algo1, algo2, algo3, algo4, algo5],
                 filter=[project.add_evaluations_per_time],
                 format="tex" if project.TEX else "png",
             ),
