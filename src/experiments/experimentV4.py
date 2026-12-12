@@ -59,6 +59,7 @@ ATTRIBUTES = [
     "score_reopened",
     "score_total_time",
     "expansions_until_last_jump",
+    "landmark_generation_time",
     project.EVALUATIONS_PER_TIME,
 ]
 
