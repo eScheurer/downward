@@ -19,7 +19,7 @@ if project.REMOTE:
         email="enya.scheurer@stud.unibas.ch",
         export=["PATH"]) #my.name@myhost.ch"
 else:
-    SUITE = ["blocks:probBLOCKS-4-0.pddl", "airport:p01-airport1-p1.pddl", "gripper:prob01.pddl"]
+    SUITE = ["blocks:probBLOCKS-4-0.pddl", "airport:p01-airport1-p1.pddl", "airport:p12-airport3-p2.pddl", "gripper:prob01.pddl"]
     ENV = project.LocalEnvironment(processes=2)
 
 CONFIGS = [
@@ -59,7 +59,6 @@ ATTRIBUTES = [
     "score_reopened",
     "score_total_time",
     "expansions_until_last_jump",
-    "landmark_amount",
     project.EVALUATIONS_PER_TIME,
 ]
 
