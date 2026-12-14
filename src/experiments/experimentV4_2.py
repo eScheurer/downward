@@ -60,6 +60,7 @@ ATTRIBUTES = [
     "expansions_until_last_jump",
     "landmark_amount",
     "landmark_generation_time",
+    "landmark_graph_generation_time",
     project.EVALUATIONS_PER_TIME,
 ]
 

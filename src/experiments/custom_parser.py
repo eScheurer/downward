@@ -58,4 +58,14 @@ def get_parser():
         r"Discovered (\d+) landmarks, of which \d+ are disjunctive and \d+ are conjunctive and \d+ are action\.",
         type=int,
     )
+    parser.add_bottom_up_pattern(
+        "landmark_generation_time",
+        r"Landmarks generation time: (\d+\.\d+)s",
+        type=float,
+    )
+    parser.add_bottom_up_pattern(
+        "landmark_graph_generation_time",
+        r"Landmark graph generation time: (\d+\.\d+)s",
+        type=float,
+    )
     return parser
