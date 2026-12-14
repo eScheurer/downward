@@ -26,7 +26,8 @@ CONFIGS = [
     ("action_og", ["--search", "astar(landmark_cost_partitioning(lm_cut()))"]),
     ("action_saturated", ["--search", "astar(landmark_cost_partitioning(lm_cut(), cost_partitioning=saturated))"]),
     ("action_pcf", ["--search", "astar(landmark_cost_partitioning(lm_cut(pcfs=[pcf_hmax(), pcf_hadd(), pcf_random()])))"]),
-    ("action_saturated_pcf", ["--search", "astar(landmark_cost_partitioning(lm_cut(pcfs=[pcf_hmax(), pcf_hadd(), pcf_random()]), cost_partitioning=saturated))"])
+    ("action_saturated_pcf", ["--search", "astar(landmark_cost_partitioning(lm_cut(pcfs=[pcf_hmax(), pcf_hadd(), pcf_random()]), cost_partitioning=saturated))"]),
+    ("action_saturated_pcf_3random", ["--search", "astar(landmark_cost_partitioning(lm_cut(pcfs=[pcf_hmax(), pcf_hadd(), pcf_random(), pcf_random(random_seed=12), pcf_random(random_seed=24), pcf_random(random_seed=400)]), cost_partitioning=saturated))"])
 ]
 BUILD_OPTIONS = []
 DRIVER_OPTIONS = ["--overall-time-limit", "5m"]
@@ -61,6 +62,7 @@ ATTRIBUTES = [
     "landmark_amount",
     "landmark_generation_time",
     "landmark_graph_generation_time",
+    "duplicates_detected",
     project.EVALUATIONS_PER_TIME,
 ]
 
@@ -115,17 +117,17 @@ if not project.REMOTE:
 
 attributes = ["expansions"]
 pairs = [
-    ("action_og", "action_saturated", "action_pcf", "action_saturated_pcf"),
+    ("action_og", "action_saturated", "action_pcf", "action_saturated_pcf", "action_saturated_pcf_3random"),
 ]
 suffix = "-rel" if project.RELATIVE else ""
-for algo1, algo2, algo3, algo4 in pairs:
+for algo1, algo2, algo3, algo4, algo5 in pairs:
     for attr in attributes:
         exp.add_report(
             project.ScatterPlotReport(
                 relative=project.RELATIVE,
                 get_category=None if project.TEX else lambda run1, run2: run1["domain"],
                 attributes=[attr],
-                filter_algorithm=[algo1, algo2, algo3, algo4],
+                filter_algorithm=[algo1, algo2, algo3, algo4, algo5],
                 filter=[project.add_evaluations_per_time],
                 format="tex" if project.TEX else "png",
             ),

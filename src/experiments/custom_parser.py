@@ -30,6 +30,10 @@ class CommonParser(Parser):
 
         self.add_function(search_from_bottom, file=file)
 
+    def add_count_pattern(self, name, regex, file="run.log", required=False, type=int):
+        def count_occurences(content, props):
+            props[name] = len(re.findall(regex, content))
+        self.add_function(count_occurences, file=file)
 
 def get_parser():
     parser = CommonParser()
@@ -67,5 +71,10 @@ def get_parser():
         "landmark_graph_generation_time",
         r"Landmark graph generation time: (\d+\.\d+)s",
         type=float,
+    )
+    parser.add_count_pattern(
+        "duplicates_detected",
+        r"Duplicate Landmark detected\.",
+        type=int,
     )
     return parser
