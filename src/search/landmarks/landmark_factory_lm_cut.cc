@@ -28,7 +28,11 @@ void LandmarkFactoryLMCut::generate_lm_cut_landmarks(const shared_ptr<AbstractTa
         vector<vector<int>> landmarkSet;
         lm_cut.compute_landmarks(
             state, nullptr,
-            [&landmarkSet](const vector<int> &lm, int) {
+            [&landmarkSet, this](const vector<int> &lm, int) {
+                if (ranges::find(lm, -1) != lm.end()) { // the syntax of this line was made with the help of AI
+                    log << "Landmark index -1 detected, thrown away." << endl;
+                    return;
+                }
                 landmarkSet.push_back(lm);
             });
         //The landmark_callback Lambda was constructed with the help of AI. TODO: propper declaration
