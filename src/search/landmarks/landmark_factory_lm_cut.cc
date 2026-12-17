@@ -93,3 +93,4 @@ void LandmarkFactoryLMCut::generate_lm_cut_landmarks(const shared_ptr<AbstractTa
     static plugins::FeaturePlugin<LandmarkFactoryLMCutFeature> _plugin;
 }
 
+
