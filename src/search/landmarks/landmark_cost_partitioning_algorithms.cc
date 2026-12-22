@@ -50,6 +50,7 @@ UniformCostPartitioningAlgorithm::UniformCostPartitioningAlgorithm(
 
 vector<int> UniformCostPartitioningAlgorithm::compute_landmark_order(
     const vector<vector<int>> &achievers_by_lm) {
+    // initial order, copies order it was given in
     vector<int> order(achievers_by_lm.size());
     iota(order.begin(), order.end(), 0);
 
@@ -64,7 +65,7 @@ vector<int> UniformCostPartitioningAlgorithm::compute_landmark_order(
             assert(utils::in_bounds(op_id, operator_costs));
             min_cost = min(min_cost, operator_costs[op_id]);
         }
-        h_values.push_back(min_cost);
+        h_values.push_back(min_cost); // h = minimal costs of an achiever of the lm
         used_costs.push_back(min_cost * achievers.size());
     }
     assert(h_values.size() == achievers_by_lm.size());
@@ -93,6 +94,21 @@ vector<int> UniformCostPartitioningAlgorithm::compute_landmark_order(
         }
         assert(used_costs.size() == achievers_by_lm.size());
     }
+    // each landmark gets a score and is sorted by said score - defines ordering
+
+    // For logging - this logging code was created with the help of AI.
+    // for (size_t i = 0; i < achievers_by_lm.size(); ++i) {
+    //     cout << "LM " << i << ": ";
+    //
+    //     for (int op_id : achievers_by_lm[i]) {
+    //         cout << "op_id = " << op_id
+    //              << ", cost = " << operator_costs[op_id]
+    //              << "; ";
+    //     }
+    //
+    //     cout << endl;
+    // }
+
 
     vector<double> scores;
     scores.reserve(achievers_by_lm.size());
@@ -100,11 +116,30 @@ vector<int> UniformCostPartitioningAlgorithm::compute_landmark_order(
         scores.push_back(cost_saturation::compute_score(
             h_values[i], used_costs[i], scoring_function));
     }
+
+    // For logging - this logging code was created with the help of AI.
+    // for (size_t i = 0; i < scores.size(); ++i) {
+    //     cout << "LM " << i
+    //          << ": h = " << h_values[i]
+    //          << ", used_costs = " << used_costs[i]
+    //          << ", score = " << scores[i]
+    //          << endl;
+    // }
+
     sort(order.begin(), order.end(), [&](int i, int j) {
         return scores[i] > scores[j];
+        // highest score first
+        // what happens to equal scores?
     });
 
-    return order;
+    // For logging - this logging code was created with the help of AI.
+    // cout << "Landmark order: ";
+    // for (int lm_id : order) {
+    //     cout << lm_id << " ";
+    // }
+    // cout << endl;
+    //
+    // return order;
 }
 
 

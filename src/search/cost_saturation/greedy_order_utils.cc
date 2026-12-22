@@ -84,11 +84,15 @@ double compute_score(int h, int used_costs, ScoringFunction scoring_function) {
     assert(used_costs != -INF);
     if (scoring_function == ScoringFunction::MAX_HEURISTIC) {
         return h;
+        // sorting by minimal achiever-costs, highest first
     } else if (scoring_function == ScoringFunction::MIN_STOLEN_COSTS) {
         return -used_costs;
+        // sorting by negative value of used costs, so descending (smaller value has higher score)
     } else if (
         scoring_function == ScoringFunction::MAX_HEURISTIC_PER_STOLEN_COSTS) {
         return static_cast<double>(h) / max(1, used_costs);
+        // sorting my minimal achiever costs / used costs, highest result first
+        // default value
     } else {
         ABORT("Invalid scoring_function");
     }
